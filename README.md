@@ -4,6 +4,9 @@
 Mini Market Pro is a high-performance web application designed to streamline inventory management, sales tracking, and business analytics. Built with **React.js** and **Firebase**, it offers a responsive, data-driven experience for both administrators and staff.
 
 ---
+## 🔗 Live Demo
+Check out the live application here: **[Mini Market Pro Live](https://gen-lang-client-0710040336.web.app/)**
+---
 
 ## ✨ Key Features
 
