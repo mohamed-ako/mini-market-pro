@@ -1,0 +1,139 @@
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // ===============================================================
+    // Assumed Data Model
+    // ===============================================================
+    //
+    // Collection: users
+    // Document ID: userId (Auth UID)
+    // Fields:
+    //   - email: string (required)
+    //   - role: string (required, 'admin' or 'user')
+    //
+    // Collection: products
+    // Fields:
+    //   - name: string (required, 1-100 chars)
+    //   - quantity: number (required, >= 0)
+    //   - purchasePrice: number (required, > 0)
+    //   - sellingPrice: number (required, > 0)
+    //   - categoryId: string (required)
+    //   - createdAt: timestamp (required)
+    //
+    // Collection: categories
+    // Fields:
+    //   - name: string (required, 1-50 chars)
+    //   - createdAt: timestamp (required)
+    //
+    // Collection: sales
+    // Fields:
+    //   - productId: string (required)
+    //   - productName: string (required)
+    //   - quantity: number (required, > 0)
+    //   - purchasePrice: number (required)
+    //   - sellingPrice: number (required)
+    //   - profit: number (required)
+    //   - soldAt: timestamp (required)
+    //
+    // ===============================================================
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+    
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isAuthenticated() &&
+        (get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin' ||
+         request.auth.token.email.lower() == "mohamedakkouh07@gmail.com");
+    }
+
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    // ===============================================================
+    // Domain Validators
+    // ===============================================================
+
+    function isValidUser(data) {
+      return hasOnlyAllowedFields(['email', 'role', 'createdAt']) &&
+             data.email is string &&
+             data.role in ['admin', 'user'] &&
+             (!('createdAt' in data) || data.createdAt is timestamp);
+    }
+
+    function isValidProduct(data) {
+      return hasOnlyAllowedFields(['name', 'quantity', 'purchasePrice', 'sellingPrice', 'categoryId', 'createdAt']) &&
+             data.name is string && data.name.size() >= 1 && data.name.size() <= 100 &&
+             data.quantity is number && data.quantity >= 0 &&
+             data.purchasePrice is number && data.purchasePrice > 0 &&
+             data.sellingPrice is number && data.sellingPrice > 0 &&
+             data.categoryId is string &&
+             data.createdAt is timestamp;
+    }
+
+    function isValidCategory(data) {
+      return hasOnlyAllowedFields(['name', 'createdAt']) &&
+             data.name is string && data.name.size() >= 1 && data.name.size() <= 50 &&
+             data.createdAt is timestamp;
+    }
+
+    function isValidSale(data) {
+      return hasOnlyAllowedFields(['productId', 'productName', 'quantity', 'purchasePrice', 'sellingPrice', 'profit', 'soldAt']) &&
+             data.productId is string &&
+             data.productName is string &&
+             data.quantity is number && data.quantity > 0 &&
+             data.purchasePrice is number &&
+             data.sellingPrice is number &&
+             data.profit is number &&
+             data.soldAt is timestamp;
+    }
+
+    // ===============================================================
+    // Rules
+    // ===============================================================
+
+    match /users/{userId} {
+      allow read: if isAuthenticated();
+      // Allow admins to create/update any user doc
+      // Allow users to create their own UID-based doc
+      allow create: if (isOwner(userId) && isValidUser(request.resource.data)) || isAdmin();
+      allow update: if (isAuthenticated() && isValidUser(request.resource.data) && ((isOwner(userId) && request.resource.data.role == resource.data.role) || isAdmin()));
+      // Allow admins to list and manage all users
+      allow list: if isAdmin();
+      // Allow user to delete their pre-authorized email doc during migration
+      // OR allow admin to delete
+      allow delete: if isAdmin() || (isAuthenticated() && request.auth.token.email.lower() == userId);
+    }
+
+    match /products/{productId} {
+      allow read: if isAuthenticated();
+      allow create, update: if isAuthenticated() && isValidProduct(request.resource.data);
+      allow delete: if isAdmin();
+    }
+
+    match /categories/{categoryId} {
+      allow read: if isAuthenticated();
+      allow create, update: if isAdmin() && isValidCategory(request.resource.data);
+      allow delete: if isAdmin();
+    }
+
+    match /sales/{saleId} {
+      allow read: if isAuthenticated();
+      allow create: if isAuthenticated() && isValidSale(request.resource.data);
+      // Sales are usually immutable records
+      allow update, delete: if isAdmin();
+    }
+  }
+}
